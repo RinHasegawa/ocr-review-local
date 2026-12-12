@@ -1,0 +1,7 @@
+*
+!/.gitignore
+!/README.md
+!/review.py
+!/index.html
+!/sample.csv
+!/test_review.py

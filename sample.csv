@@ -1,0 +1,5 @@
+record_id,page,source,location,date,time,speaker,text,alternate,flag
+D01,1,demo,top,2000-01-01,10:00,A,りんご３個,りんご3個,0
+D02,1,demo,middle,2000-01-01,10:01,B,箱は青色,箱は緑色,0
+D03,1,demo,bottom,2000-01-01,10:02,A,🍎,,0
+D04,2,demo,top,,,B,棚の上,棚の上,1

@@ -1,0 +1,98 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OCR Review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#192c3e;font:16px/1.6 "Yu Gothic UI",Meiryo,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1150px;margin:auto;padding:clamp(16px,4vh,46px) 4%}header,.row,nav{display:flex;align-items:center;gap:12px;justify-content:space-between}
+h1{font-size:20px;margin:0}small,summary,label,#count,#meta{font-size:14px;color:#516577}strong{color:#087463}
+progress{width:100%;height:8px;appearance:none;border:0;background:#dde5eb;border-radius:8px;margin:15px 0 22px;overflow:hidden}progress::-moz-progress-bar{background:#07846c}progress::-webkit-progress-bar{background:#dde5eb}progress::-webkit-progress-value{background:#07846c}
+article{display:grid;grid-template-columns:1.55fr 1fr;gap:20px}section{background:white;border:1px solid #d9e1e6;border-radius:16px;padding:clamp(18px,2.4vw,32px);min-width:0}
+#when{font-size:20px;font-weight:700}#meta{margin:4px 0 16px}summary{cursor:pointer}details{overflow-wrap:anywhere}
+.context{color:#43596b;font-size:16px;max-height:15vh;overflow:auto;margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.focus{border-left:4px solid #09856e;background:#eff8f5;padding:16px 20px;border-radius:3px 12px 12px 3px;margin:18px 0}
+#msg{font-weight:650;font-size:clamp(25px,2.5vw,34px);white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere;margin-top:6px}
+button,input,textarea{font:inherit;border:1px solid #c6d2db;background:white;color:inherit;border-radius:10px;padding:11px}button{font-weight:600;cursor:pointer;flex:1;white-space:nowrap}
+button:hover{background:#f1f6f9}button:disabled{opacity:.48;cursor:default}button[aria-pressed=true]{background:#e3f6f0;border-color:#05806a;color:#036451;box-shadow:0 0 0 1px currentColor}
+#no[aria-pressed=true]{color:#ad4026;background:#fff3ee;border-color:currentColor}kbd{font:13px sans-serif;border:1px solid #b9c6cc;border-radius:5px;padding:2px 5px;margin-left:4px}
+#next{background:#096f61;color:white;border-color:transparent;flex:1.5}#next:hover{background:#04594d}
+textarea{resize:vertical;width:100%;height:clamp(110px,19vh,210px);margin:6px 0;display:block}textarea:disabled{background:#f6f8fa}
+:focus-visible{outline:3px solid #5098ce;outline-offset:2px}#hold{width:100%;padding:8px;margin:10px 0 18px}nav{margin-top:20px}
+#status{font-size:14px;min-height:24px;color:#096f61}#status.error{color:#a53015}
+footer{margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}footer button{flex:0;font-size:14px;padding:5px 12px}input{padding:5px;width:74px;text-align:center}
+@media(max-width:770px){article{grid-template-columns:1fr}header{flex-wrap:wrap}main{padding:14px}section{padding:16px}}
+</style>
+<main><header><h1>OCR 原文確認</h1><div id="count"></div></header>
+<progress id="bar" max="1" value="0"></progress>
+<article><section><div id="when"></div><details id="meta"><summary id="ref"></summary><span id="file"></span></details>
+<small id="prevLabel">直前</small><div class="context" id="prev"></div>
+<div class="focus"><strong id="who"></strong><div id="msg"></div></div>
+<small id="afterLabel">直後</small><div class="context" id="after"></div></section>
+<section><div class="row"><button id="yes" aria-label="正解 Yes">正解 <kbd>Y</kbd></button><button id="no" aria-label="不正解 No">不正解 <kbd>N</kbd></button></div>
+<button id="hold">保留</button>
+<label for="edit">正しい原文</label><textarea id="edit" disabled autocomplete="off" spellcheck="false" placeholder="不正解を選ぶと訂正できます"></textarea>
+<small>Enter で改行　Ctrl + Enter で保存して次へ</small>
+<nav><button id="back">戻る</button><button id="next">次へ <kbd>Enter</kbd></button></nav></section></article>
+<footer><label>表示位置 <input type="number" min="1" max="1" id="jump"> / <span id="total"></span></label><button id="go">移動</button><button id="open">未確認へ</button><span id="status" role="status"></span></footer></main>
+<script>
+const $=id=>document.getElementById(id),edit=$('edit'),headers={'X-Review':'__TOKEN__','Content-Type':'application/json'}
+let s,choice,busy=false,ime=false,queued=false,dirty=false
+function info(t,error=false){$('status').textContent=t;$('status').className=error?'error':''}
+function select(d){
+ choice=d
+ for(let [id,k] of [['yes','correct'],['no','incorrect'],['hold','pending']])$(id).setAttribute('aria-pressed',d===k)
+ edit.disabled=d!=='incorrect'
+ $('next').disabled=!d
+}
+function render(data){
+ s=data;let x=s.item,a=s.answer
+ $('count').textContent='確認済み '+s.done+' / '+s.n+'　残り '+(s.n-s.done)+'　保留 '+s.pending
+ $('bar').max=s.n;$('jump').max=s.n;$('total').textContent=s.n;$('bar').value=s.done;$('jump').value=s.i+1
+ $('when').textContent=(x.date||'日付不明')+'　'+(x.time||'時刻不明')
+ $('ref').textContent='画像 '+x.page+'　・　'+x.id
+ $('file').textContent=x.file+'　'+x.loc
+ $('who').textContent=x.who;$('msg').textContent=x.text
+ for(let [id,label,c] of [['prev','直前',x.before],['after','直後',x.after]]){
+ $(id+'Label').textContent=label+(c?'　'+c.who+'　'+(c.date!==x.date?(c.date||'日付不明')+' ':'')+(c.time||''):'')
+ $(id).textContent=c?c.text:'この画像内になし';$(id).scrollTop=0}
+ edit.value=a?.corrected_text??'';dirty=false;select(a?.human_decision??null)
+ $('back').disabled=s.i===0;$('open').disabled=!s.remaining.length
+ info(s.done===s.n?'すべての確認が完了しました':a?'保存済み':'')
+}
+async function save(move,d=null){
+ if(!s||ime)return
+ if(busy){if(move==='next'&&busy==='stay')queued=true;return}
+ if(move==='next'&&!choice)return
+ if(!d&&choice==='incorrect'){
+ if(!edit.value.length){info('正しい原文を入力してください',true);edit.focus();return}
+ d='incorrect'}
+ busy=move;info('保存中…');edit.readOnly=true
+ try{
+ const r=await fetch('/save',{method:'POST',headers,body:JSON.stringify({move,decision:d,id:s.item.id,v:s.v,text:edit.value,target:Number($('jump').value)-1})})
+ if(!r.ok)throw Error(r.status===409?'位置または更新状態を確認し、再読み込みしてください':'保存を確認できません。CSVを閉じて再読み込みしてください')
+ const data=await r.json()
+ edit.blur();render(data)
+ if(move==='next'&&s.done<s.n)info('前の回答を保存しました')
+ }catch(e){queued=false;info(e.message,true)}
+ finally{busy=false;edit.readOnly=false}
+ if(queued){queued=false;save('next')}
+}
+function decide(d){
+ if(!s||busy||ime)return
+ if(d==='incorrect'){select(d);if(!edit.value)edit.value=s.item.text;edit.focus();edit.select();info('訂正後に「次へ」で保存');return}
+ save('stay',d)
+}
+$('yes').onclick=()=>decide('correct');$('no').onclick=()=>decide('incorrect');$('hold').onclick=()=>decide('pending')
+for(let id of ['next','back','open','go'])$(id).onclick=()=>save(id==='go'?'jump':id)
+edit.oncompositionstart=()=>ime=true;edit.oncompositionend=()=>ime=false
+edit.oninput=()=>{dirty=true;info('未保存の訂正')}
+window.onbeforeunload=e=>{if(dirty||busy){e.preventDefault();e.returnValue=''}}
+document.addEventListener('keydown',e=>{
+ if(!s||ime||e.isComposing||e.keyCode===229||e.repeat||e.altKey||e.metaKey)return
+ if(e.target===edit){if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();save('next')}return}
+ if(e.target===$('jump')){if(e.key==='Enter')save('jump');return}
+ if(e.ctrlKey)return
+ if(e.key==='Enter'&&e.target.tagName!=='SUMMARY'){e.preventDefault();save('next')}
+ if(e.key.toLowerCase()==='y'){e.preventDefault();decide('correct')}
+ if(e.key.toLowerCase()==='n'){e.preventDefault();decide('incorrect')}
+})
+fetch('/state',{headers}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(render).catch(()=>info('再読み込みしてください',true))
+</script></html>
